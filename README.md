@@ -33,7 +33,7 @@ The output is a silent H.264 MP4. The recorder fits the primary monitor within 1
 
 The demo above uses a generated landscape and scripted click. The five-second MP4 contains 300 decoded frames at 1920 by 1080. Actual desktop capture adds work and can run slower.
 
-The executable needs Windows x64, Media Foundation and the Visual C++ x64 runtime (`VCRUNTIME140.dll`). The ZIP includes the [Blood runtime license](licenses/Blood-MIT.txt).
+The executable needs Windows x64, Media Foundation and the Visual C++ x64 runtime (`VCRUNTIME140.dll`).
 
 ## Build and test
 
@@ -48,3 +48,7 @@ python verify.py
 ~~~
 
 The integration checks require Python, FFmpeg and ffprobe on PATH. They decode synthetic clips at both frame rates, check the zoom and return, and exercise invalid input and overwrite protection. Recording itself uses Windows APIs.
+
+## License
+
+clot-win is released under the [MIT License](LICENSE). The Windows ZIP also includes the [Blood runtime license](licenses/Blood-MIT.txt).
