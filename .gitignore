@@ -1,0 +1,7 @@
+.blood/
+dist/
+*.exe
+*.pdb
+*.obj
+*.mp4
+__pycache__/
