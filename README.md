@@ -102,3 +102,20 @@ Independent Windows project inspired by [Clot for macOS](https://github.com/isth
 ## License
 
 clot-win is released under the [MIT License](LICENSE). The Windows ZIP also includes the [Blood runtime license](licenses/Blood-MIT.txt).
+
+## Embedding and syncing Picarina
+
+The CLI wraps the [C engine](engine/README.md). Build tests/session.c with
+engine/clot.c using the documented flags and libraries and pass a fresh
+temporary MP4 path. This test only records synthetic frames.
+
+Commit changes in Clot first. In a clean Picarina checkout use PowerShell.
+
+    $split = git -C ../clot-win subtree split --prefix=engine
+    git fetch ../clot-win $split
+    # First import only
+    git subtree add --prefix=codecs/vendor/clot --squash FETCH_HEAD
+    # Subsequent updates instead of add
+    git subtree merge --prefix=codecs/vendor/clot --squash FETCH_HEAD
+
+Keep the vendored copy unchanged between syncs. Run codec tests after updating it.

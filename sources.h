@@ -3,7 +3,7 @@
 #include <wchar.h>
 
 enum { CHOOSE, DEMO, DISPLAY, WINDOW, REGION };
-enum { NO_POINTER = 1, ZOOM = 2, JSON_OUTPUT = 4, CONTROL = 8, UHD = 16, HEVC = 32, HIGHLIGHT = 64 };
+enum { JSON_OUTPUT = 4, CONTROL = 8 };
 
 static void print_text(const WCHAR *str, BOOL json) {
     int n = WideCharToMultiByte(CP_UTF8, 0, str, -1, NULL, 0, NULL, NULL);

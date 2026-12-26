@@ -16,7 +16,6 @@ typedef struct {
     do {                                                                                                     \
         hr = (call);                                                                                         \
         if (FAILED(hr)) {                                                                                    \
-            fprintf(stderr, "%s failed (0x%08lx)\n", #call, (unsigned long)hr);                              \
             goto done;                                                                                       \
         }                                                                                                    \
     } while (0)
@@ -78,13 +77,7 @@ static HRESULT begin_movie(Movie *m, const WCHAR *path) {
     CHECK(IMFAttributes_SetGUID(attrs, &MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4));
     CHECK(IMFAttributes_SetUINT32(attrs, &MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE));
     hr = MFCreateFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_FAIL_IF_EXIST, MF_FILEFLAGS_NONE, path, &m->file);
-    if (FAILED(hr)) {
-        if (hr == HRESULT_FROM_WIN32(ERROR_FILE_EXISTS) || hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS))
-            fprintf(stderr, "Output already exists. Choose a new path.\n");
-        else
-            fprintf(stderr, "Cannot create output file (0x%08lx).\n", (unsigned long)hr);
-        goto done;
-    }
+    if (FAILED(hr)) goto done;
     CHECK(MFCreateSinkWriterFromURL(NULL, m->file, attrs, &m->writer));
     CHECK(video_type(m, &output, TRUE));
     CHECK(IMFSinkWriter_AddStream(m->writer, output, &m->stream));

@@ -24,7 +24,37 @@ static const GUID device_class = {
     0xbcde0395, 0xe52f, 0x467c, {0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e}};
 static const GUID device_enum = {
     0xa95664d2, 0x9614, 0x4f35, {0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6}};
-static HRESULT open_endpoint(Endpoint *e, BOOL mic) {
+static HRESULT named_microphone(IMMDeviceEnumerator *devices, const WCHAR *name, IMMDevice **out) {
+    static const PROPERTYKEY friendly = {{0xa45c254e,0xdf1c,0x4efd,{0x80,0x20,0x67,0xd1,0x46,0xa8,0x50,0xe0}},14};
+    IMMDeviceCollection *list = NULL;
+    UINT count = 0;
+    HRESULT hr;
+    CHECK(IMMDeviceEnumerator_EnumAudioEndpoints(devices, eCapture, DEVICE_STATE_ACTIVE, &list));
+    CHECK(IMMDeviceCollection_GetCount(list, &count));
+    hr = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+    for (UINT i = 0; i < count; ++i) {
+        IMMDevice *device = NULL;
+        IPropertyStore *store = NULL;
+        PROPVARIANT value = {0};
+        if (SUCCEEDED(IMMDeviceCollection_Item(list, i, &device)) &&
+            SUCCEEDED(IMMDevice_OpenPropertyStore(device, STGM_READ, &store)) &&
+            SUCCEEDED(IPropertyStore_GetValue(store, &friendly, &value)) &&
+            value.vt == VT_LPWSTR && !wcscmp(value.pwszVal, name)) {
+            *out = device;
+            device = NULL;
+            hr = S_OK;
+        }
+        PropVariantClear(&value);
+        RELEASE(store);
+        RELEASE(device);
+        if (SUCCEEDED(hr)) break;
+    }
+done:
+    RELEASE(list);
+    return hr;
+}
+
+static HRESULT open_endpoint(Endpoint *e, BOOL mic, const WCHAR *name) {
     static const GUID client = {0x1cb9ad4c, 0xdbfa, 0x4c32, {0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2}};
     static const GUID capture = {
         0xc8adbd64, 0xe71e, 0x48a0, {0xa4, 0xde, 0x18, 0x5c, 0x39, 0x5c, 0xd3, 0x17}};
@@ -32,7 +62,7 @@ static HRESULT open_endpoint(Endpoint *e, BOOL mic) {
     IMMDevice *endpoint = NULL;
     HRESULT hr;
     CHECK(CoCreateInstance(&device_class, NULL, CLSCTX_ALL, &device_enum, (void **)&devices));
-    CHECK(
+    CHECK(mic && name && *name ? named_microphone(devices, name, &endpoint) :
         IMMDeviceEnumerator_GetDefaultAudioEndpoint(devices, mic ? eCapture : eRender, eConsole, &endpoint));
     CHECK(IMMDevice_Activate(endpoint, &client, CLSCTX_ALL, NULL, (void **)&e->client));
     CHECK(IAudioClient_GetMixFormat(e->client, &e->format));
@@ -50,9 +80,6 @@ static HRESULT open_endpoint(Endpoint *e, BOOL mic) {
                                   2000000, 0, f, NULL));
     CHECK(IAudioClient_GetService(e->client, &capture, (void **)&e->capture));
 done:
-    if (FAILED(hr))
-        fprintf(stderr, "Cannot open the default %s (0x%08lx).\n", mic ? "microphone" : "playback device",
-                (unsigned long)hr);
     RELEASE(endpoint);
     RELEASE(devices);
     return hr;

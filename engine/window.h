@@ -106,7 +106,6 @@ static HRESULT start_window(WindowSource *s, HWND hwnd) {
     CHECK(f->lpVtbl->CreateForWindow(f, hwnd, &item, (void **)&s->item));
     CHECK(s->item->lpVtbl->get_Size(s->item, &s->size));
     if (s->size.Width < 2 || s->size.Height < 2) {
-        fprintf(stderr, "This window has no drawable surface.\n");
         hr = E_INVALIDARG;
         goto done;
     }

@@ -5,12 +5,12 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <assert.h>
-#include "../movie.h"
+#include "../engine/movie.h"
 #define RELEASE(o)                                                                                           \
     do {                                                                                                     \
         if (o) IUnknown_Release((IUnknown *)(o));                                                            \
     } while (0)
-#include "../audio.h"
+#include "../engine/audio.h"
 
 int wmain(int argc, WCHAR **argv) {
     assert(argc == 2);
