@@ -1,6 +1,8 @@
 # clot-win
 
-Record a window, a screen or a rectangle to MP4 from the Windows command line. The x64 executable is **166,400 bytes**. Built in Blood and C with Windows Graphics Capture, GDI, WASAPI and Media Foundation.
+**WRITTEN IN BLOOD.**
+
+Record a window, a screen or a rectangle to MP4 from the Windows command line. The x64 executable is **166,400 bytes**.
 
 [Download for Windows x64](https://github.com/vertopolkaLF/clot-win/releases/latest/download/clot-win-x64.zip) · [Watch the 1080p60 demo](https://github.com/vertopolkaLF/clot-win/releases/download/v0.2.0/sunset.mp4) · [Releases](https://github.com/vertopolkaLF/clot-win/releases)
 
@@ -77,6 +79,8 @@ On success, stdout contains one JSON object with `path`, `bytes`, `width`, `heig
 The original positional commands `screen FILE.mp4 [SECONDS] [FPS]` and `demo FILE.mp4 [SECONDS] [FPS]` still work. The compatibility executable `rec.exe` is identical to `clot.exe`.
 
 ## Build and test
+
+Blood handles the command line. The C backend uses Windows Graphics Capture, GDI, WASAPI and Media Foundation to capture and encode video and audio.
 
 Use Windows x64, the Windows SDK, the Visual C++ x64 runtime and Blood (tested with 0.0.22). Run from the repository root.
 
