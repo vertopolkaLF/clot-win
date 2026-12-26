@@ -3,11 +3,11 @@ Package {
     entry: "recorder.main"
     caps: [.Env, .Stdio]
     ffi: Ffi {
-        symbols: ["rec_run"]
+        symbols: ["rec_run", "rec_inspect"]
         windows: Link {
             c_sources: ["capture.c"]
             c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE", "-DCOBJMACROS", "-Wall", "-Wextra", "-Os"]
-            libs: ["user32", "gdi32", "ole32", "mfplat", "mfreadwrite", "mfuuid"]
+            libs: ["user32", "gdi32", "ole32", "mfplat", "mfreadwrite", "mfuuid", "runtimeobject", "d3d11", "dxguid", "dwmapi", "uuid"]
         }
     }
 }

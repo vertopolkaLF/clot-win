@@ -1,53 +1,99 @@
 # clot-win
 
-A tiny Windows screen recorder that zooms in when you click. The first x64 build is **114,176 bytes**.
+Record a window, a screen or a rectangle to MP4 from the Windows command line. The x64 executable is **166,400 bytes**. Built in Blood and C with Windows Graphics Capture, GDI, WASAPI and Media Foundation.
 
-[Download for Windows x64](https://github.com/vertopolkaLF/clot-win/releases/latest/download/clot-win-x64.zip) · [Watch the 1080p60 demo](https://github.com/vertopolkaLF/clot-win/releases/download/v0.1.0/sunset.mp4) · [Releases](https://github.com/vertopolkaLF/clot-win/releases)
+[Download for Windows x64](https://github.com/vertopolkaLF/clot-win/releases/latest/download/clot-win-x64.zip) · [Watch the 1080p60 demo](https://github.com/vertopolkaLF/clot-win/releases/download/v0.2.0/sunset.mp4) · [Releases](https://github.com/vertopolkaLF/clot-win/releases)
 
-![A click on the sun zooms into a sunset over a mountain lake, then the camera eases back out.](docs/sunset.gif)
+![A click on the sun moves it smoothly toward the center as the camera zooms in, then returns to the original view.](docs/sunset.gif)
 
-Independent Windows experiment inspired by [Clot for macOS](https://github.com/isthisben/clot). Written in Blood and C using Win32 GDI and Windows Media Foundation.
+The preview uses `clot demo --zoom --highlight-clicks`. The landscape and click are generated in memory. The recorder renders the effects directly into the video. **By default you get the original framing, a cursor and no audio.** Zoom and click highlights are independent options.
 
-## Try it
+## Record your first clip
 
-Extract the ZIP and open PowerShell in the extracted folder. Run the built-in demo to test the encoder without capturing your desktop or moving your pointer.
-
-~~~powershell
-.\rec.exe demo sunset.mp4
-~~~
-
-To record **everything visible on your primary monitor**, including notifications, run the following command. Recording starts immediately and ends after 15 seconds. Press **Ctrl+C** to save early.
+Extract the ZIP, open PowerShell in the extracted folder and run
 
 ~~~powershell
-.\rec.exe screen recording.mp4 15 60
+.\clot.exe doctor
+.\clot.exe record
 ~~~
 
-- Use a new filename ending in `.mp4`. Existing files are never overwritten.
-- Duration is optional and defaults to 5 seconds. The range is 1 to 300 seconds.
-- Choose 30 or 60 fps. The default is 60.
-- Left clicks draw a ring and trigger a smooth 1.65x zoom. Very short clicks can fall between frames.
+Enter a window ID from the list. Press **Ctrl+C** to finish. The MP4 is saved to the current directory with a timestamped filename. To test without recording any windows, run `.\clot.exe demo --out sunset.mp4`.
 
-## What to expect
+## Examples
 
-The output is a silent H.264 MP4. The recorder fits the primary monitor within 1920 by 1080 while preserving its aspect ratio. It skips ticks under load to keep playback in real time. Media Foundation may choose a software encoder.
+~~~powershell
+# List visible windows and use an ID from the first column
+.\clot.exe windows
+.\clot.exe record --window 612 --duration 12 --out walkthrough.mp4
 
-The demo above uses a generated landscape and scripted click. The five-second MP4 contains 300 decoded frames at 1920 by 1080. Actual desktop capture adds work and can run slower.
+# Record the whole primary display with system audio and microphone
+.\clot.exe record --display --audio both --out desktop.mp4
 
-The executable needs Windows x64, Media Foundation and the Visual C++ x64 runtime (`VCRUNTIME140.dll`).
+# Record a rectangle with click highlights and no zoom
+.\clot.exe record --region 100,200,1280,720 --highlight-clicks --fps 30 --out tutorial.mp4
+
+# Try each effect on its own
+.\clot.exe demo --zoom --out zoom.mp4
+.\clot.exe demo --highlight-clicks --out clicks.mp4
+~~~
+
+Use a new filename each time. The recorder refuses to overwrite files.
+
+| Option | Behavior |
+| --- | --- |
+| `--window ID_OR_TITLE` | Capture one window by decimal HWND or exact title, ignoring case. Use an ID if several titles match. |
+| `--display` | Record everything visible on the primary monitor, including notifications. |
+| `--region X,Y,W,H` | Record visible desktop pixels. Negative coordinates work on secondary monitors. |
+| `--out PATH` | New file ending in `.mp4` in an existing directory. |
+| `--duration 7.5` | Stop after a positive number of seconds, rounded to a frame. Maximum 24 hours for timed runs. Omit for manual stop. Demo defaults to 5 seconds. |
+| `--fps 30` | 1 to 60 frames per second, default 60. Missed ticks extend frame duration. |
+| `--res 1080p` or `--res 4k` | Fit inside 1920 by 1080 or 3840 by 2160, preserving aspect ratio without upscaling. |
+| `--codec h264` or `--codec hevc` | H.264 is the default. HEVC needs an available encoder. Windows may use software encoding. |
+| `--zoom` | Ease directly toward a left click, hold at 1.65x and ease back. The crop stays within the source. |
+| `--highlight-clicks` | Draw a fading ring on left clicks. |
+| `--no-pointer` | Hide the cursor. Explicitly requested effects still work. |
+| `--audio none\|system\|mic\|both` | Choose audio sources. A bare `--audio` selects system audio. `--mic` adds a microphone. |
+| `--json` | Emit a JSON result on stdout. Also works with `windows` and `doctor`. |
+| `--control` | Let a parent application pause, resume and stop the recording through a pipe. |
+
+### Audio and privacy
+
+System audio includes **all sound on the default playback device**, even for single-window recordings. The microphone uses the default input device. When both are enabled they are mixed at equal gain into one 48 kHz stereo AAC track. Headphones help avoid echo. If a requested device cannot be opened, recording fails with a diagnostic. `doctor` checks device presence without recording.
+
+Window capture needs a supported Windows Graphics Capture session and a D3D11 device. It never falls back to a screen crop. Closing, minimizing or resizing the window can end the take. Protected windows and apps that stop drawing when hidden can produce blank frames. The recorder samples clicks once per frame, so very short clicks can be missed.
+
+## Embed the CLI in another application
+
+Run the executable without a console window. Redirect stdin, stdout and stderr, and pass an explicit source. For example
+
+~~~text
+clot.exe record --region 100,200,1280,720 --control --json --out take.mp4
+~~~
+
+Keep stdin open. Send single ASCII bytes and flush after each command. Send `p` to pause, `r` to resume and `q` to finalize. Closing the pipe also finishes the file. The recorder reports `ready`, `paused` and `resumed` on stderr alongside diagnostics. Drain both output streams and wait for process exit before using the MP4. Pauses are excluded from playback time.
+
+On success, stdout contains one JSON object with `path`, `bytes`, `width`, `height`, `fps`, `frames`, `duration_ms`, `missed_ticks`, `audio` and `codec`. Exit code 0 means success, 1 means a capture or file error, and 2 means invalid arguments or source selection. The host owns its UI, shortcuts and any tray controls.
+
+The original positional commands `screen FILE.mp4 [SECONDS] [FPS]` and `demo FILE.mp4 [SECONDS] [FPS]` still work. The compatibility executable `rec.exe` is identical to `clot.exe`.
 
 ## Build and test
 
-From the repository root, with Blood (tested with 0.0.22) and the Windows SDK installed, run
+Use Windows x64, the Windows SDK, the Visual C++ x64 runtime and Blood (tested with 0.0.22). Run from the repository root.
 
 ~~~powershell
 New-Item -ItemType Directory -Force dist | Out-Null
 blood check
 blood lint
-blood build --release --opt z -o dist\rec.exe
+blood build --release --opt z -o dist\clot.exe
 python verify.py
 ~~~
 
-The integration checks require Python, FFmpeg and ffprobe on PATH. They decode synthetic clips at both frame rates, check the zoom and return, and exercise invalid input and overwrite protection. Recording itself uses Windows APIs.
+The checks use Python, FFmpeg and ffprobe to decode the synthetic demo, measure camera motion, verify effect defaults and test the control pipe. Recording itself uses Windows APIs.
+
+- `python tests/window.py` uses pywin32 to capture a moving test window positioned outside all monitors without activation.
+- `python tests/audio.py` runs in an x64 Native Tools prompt. It mixes synthetic PCM and float packets, encodes AAC and checks timing, silence and channel levels without opening audio devices.
+
+Independent Windows project inspired by [Clot for macOS](https://github.com/isthisben/clot).
 
 ## License
 

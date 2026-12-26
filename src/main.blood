@@ -1,44 +1,129 @@
 namespace recorder
 
 extern service Capture {
-    fn run(path: [u8], seconds: u32, fps: u32, demo: i32) -> i32 = "rec_run"
+    fn run(path: [u8], source: [u8], kind: u32, duration_ms: u32, fps: u32, audio: u32, flags: u32) -> i32 = "rec_run"
+    fn inspect(command: u32, json: i32) -> i32 = "rec_inspect"
 }
 
 fn usage() -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("Usage: rec (demo|screen) OUTPUT.mp4 [SECONDS=5] [FPS=60]")
-    std.sys.Stdio.eprintln("demo uses generated artwork. screen records the primary monitor.")
-    std.sys.Stdio.eprintln("Choose 1-300 seconds and 30 or 60 fps. Ctrl+C saves early.")
+    std.sys.Stdio.eprintln("clot doctor | windows [--json]")
+    std.sys.Stdio.eprintln("clot record [--window ID_OR_TITLE | --display | --region X,Y,W,H]")
+    std.sys.Stdio.eprintln("clot demo [--out FILE.mp4] [--duration SECONDS]")
+    std.sys.Stdio.eprintln("  --audio none|system|mic|both   --mic   --fps 1..60   --res 1080p|4k")
+    std.sys.Stdio.eprintln("  --codec h264|hevc   --no-pointer   --zoom   --highlight-clicks   --json   --control")
+    std.sys.Stdio.eprintln("  --out FILE.mp4   --duration SECONDS   Ctrl+C saves early")
+    std.sys.Stdio.eprintln("Legacy: rec (screen|demo) FILE.mp4 [SECONDS] [30|60]")
     2u8
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, Capture } {
         let args = std.os.args()
-        if args.len() < 2u64 || args.len() > 4u64 { return usage() }
-        let demo = match args[0] {
-            "demo" => 1i32
-            "screen" => 0i32
-            _ => return usage()
+        let n = args.len()
+        if n == 0u64 { return usage() }
+        let cmd = args[0]
+        if cmd == "--help" || cmd == "help" {
+            let _ = usage()
+            return 0u8
         }
-        if !args[1].ends_with(".mp4") { return usage() }
-        let seconds = 5u64
+        if cmd == "doctor" || cmd == "windows" {
+            if n > 2u64 || (n == 2u64 && args[1] != "--json") { return usage() }
+            return Capture.inspect(if cmd == "doctor" { 0u32 } else { 1u32 }, if n == 2u64 { 1i32 } else { 0i32 }).to_u8()
+        }
+        let demo = cmd == "demo"
+        if !demo && cmd != "record" && cmd != "screen" { return usage() }
+        let legacy = cmd == "screen" || (demo && n > 1u64 && !args[1].starts_with("--"))
+        let kind = if demo { 1u32 } else { 0u32 }
+        let path = ""
+        let source = ""
+        let duration = if demo { 5000u32 } else { 0u32 }
         let fps = 60u64
-        if args.len() >= 3u64 {
-            seconds = try { std.num.parse_u64(args[2])? } catch { _ => {
-                std.sys.Stdio.eprintln("Expected an unsigned integer.")
-                return usage()
-            } }
+        let audio = 0u32
+        let flags = 0u32
+        let i = 1u64
+        if legacy {
+            if n < 2u64 || n > 4u64 { return usage() }
+            i = 2u64
+            path = args[1].clone()
+            if !demo { kind = 2u32 }
+            duration = 5000u32
         }
-        if args.len() == 4u64 {
-            fps = try { std.num.parse_u64(args[3])? } catch { _ => {
-                std.sys.Stdio.eprintln("Expected an unsigned integer.")
-                return usage()
-            } }
+        while i < n {
+            let a = args[i]
+            if legacy && a.starts_with("--") { return usage() }
+            if a == "--no-pointer" {
+                flags |= 1u32
+            } else if a == "--zoom" {
+                flags |= 2u32
+            } else if a == "--highlight-clicks" {
+                flags |= 64u32
+            } else if a == "--json" {
+                flags |= 4u32
+            } else if a == "--control" {
+                flags |= 8u32
+            } else if a == "--display" && kind == 0u32 {
+                kind = 2u32
+            } else if a == "--mic" || a == "--audio=mic" {
+                audio |= 2u32
+            } else if a == "--audio=both" {
+                audio = 3u32
+            } else if a == "--audio=none" {
+                audio = 0u32
+            } else if a == "--audio=system" || (a == "--audio" && (i + 1u64 == n || args[i+1u64].starts_with("--"))) {
+                audio |= 1u32
+            } else {
+                let option = if legacy { if i == 2u64 { "--duration" } else { "--fps" } } else { a.clone() }
+                if !legacy { i += 1u64 }
+                if i >= n { return usage() }
+                let v = args[i]
+                if v.is_empty() || v.starts_with("--") { return usage() }
+                match option {
+                    "--window" | "--region" => {
+                        if kind != 0u32 { return usage() }
+                        kind = if option == "--window" { 3u32 } else { 4u32 }
+                        source = v.clone()
+                    }
+                    "--out" => path = v.clone()
+                    "--duration" => {
+                        let seconds = try { std.num.parse_f64(v)? } catch { _ => {
+                            std.sys.Stdio.eprintln("Invalid duration.")
+                            return usage()
+                        } }
+                        if !(seconds >= 0.001 && seconds <= 86400.0) { return usage() }
+                        if legacy && (seconds < 1.0 || seconds > 300.0) { return usage() }
+                        duration = (seconds * 1000.0 + 0.5).to_u32()
+                    }
+                    "--fps" => {
+                        fps = try { std.num.parse_u64(v)? } catch { _ => {
+                            std.sys.Stdio.eprintln("Invalid frame rate.")
+                            return usage()
+                        } }
+                        if fps < 1u64 || fps > 60u64 || (legacy && fps != 30u64 && fps != 60u64) { return usage() }
+                    }
+                    "--res" => {
+                        if v == "4k" { flags |= 16u32 } else if v != "1080p" { return usage() }
+                    }
+                    "--codec" => {
+                        if v == "hevc" { flags |= 32u32 } else if v != "h264" { return usage() }
+                    }
+                    "--audio" => {
+                        audio = match v {
+                            "none" => 0u32
+                            "system" => audio | 1u32
+                            "mic" => audio | 2u32
+                            "both" => 3u32
+                            _ => return usage()
+                        }
+                    }
+                    _ => return usage()
+                }
+            }
+            i += 1u64
         }
-        if seconds < 1u64 || seconds > 300u64 || (fps != 30u64 && fps != 60u64) {
-            return usage()
-        }
-        let path = std.bytes.of_str(args[1])
-        Capture.run(path.view_of(), seconds.to_u32(), fps.to_u32(), demo).to_u8()
+        if legacy && path.is_empty() { return usage() }
+        if !path.is_empty() && !path.ends_with(".mp4") { return usage() }
+        let out = std.bytes.of_str(path)
+        let target = std.bytes.of_str(source)
+        Capture.run(out.view_of(), target.view_of(), kind, duration, fps.to_u32(), audio, flags).to_u8()
     }
 }

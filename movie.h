@@ -7,7 +7,8 @@
 typedef struct {
     IMFByteStream *file;
     IMFSinkWriter *writer;
-    DWORD stream;
+    DWORD stream, audio;
+    BOOL sound, hevc;
     UINT32 width, height, fps;
 } Movie;
 
@@ -27,17 +28,45 @@ static HRESULT video_type(Movie *m, IMFMediaType **out, BOOL encoded) {
     CHECK(MFCreateMediaType(out));
     IMFMediaType *t = *out;
     CHECK(IMFMediaType_SetGUID(t, &MF_MT_MAJOR_TYPE, &MFMediaType_Video));
-    CHECK(IMFMediaType_SetGUID(t, &MF_MT_SUBTYPE, encoded ? &MFVideoFormat_H264 : &MFVideoFormat_RGB32));
+    CHECK(IMFMediaType_SetGUID(t, &MF_MT_SUBTYPE,
+                               encoded ? (m->hevc ? &MFVideoFormat_HEVC : &MFVideoFormat_H264)
+                                       : &MFVideoFormat_RGB32));
     CHECK(IMFMediaType_SetUINT32(t, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
     CHECK(IMFMediaType_SetUINT64(t, &MF_MT_FRAME_SIZE, pair(m->width, m->height)));
     CHECK(IMFMediaType_SetUINT64(t, &MF_MT_FRAME_RATE, pair(m->fps, 1)));
     CHECK(IMFMediaType_SetUINT64(t, &MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1)));
     if (encoded) {
-        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_AVG_BITRATE, m->fps * 250000));
+        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_AVG_BITRATE,
+                                     (m->fps < 24 ? 24 : m->fps) * (m->width > 1920 ? 650000 : 250000)));
     } else {
         CHECK(IMFMediaType_SetUINT32(t, &MF_MT_DEFAULT_STRIDE, m->width * 4));
     }
 done:
+    return hr;
+}
+
+static HRESULT audio_track(Movie *m) {
+    HRESULT hr;
+    IMFMediaType *t = NULL;
+    for (int output = 1; output >= 0; output--) {
+        CHECK(MFCreateMediaType(&t));
+        CHECK(IMFMediaType_SetGUID(t, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio));
+        CHECK(IMFMediaType_SetGUID(t, &MF_MT_SUBTYPE, output ? &MFAudioFormat_AAC : &MFAudioFormat_PCM));
+        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_AUDIO_NUM_CHANNELS, 2));
+        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_AUDIO_SAMPLES_PER_SECOND, 48000));
+        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16));
+        CHECK(IMFMediaType_SetUINT32(t, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND, output ? 20000 : 192000));
+        if (output) {
+            CHECK(IMFSinkWriter_AddStream(m->writer, t, &m->audio));
+        } else {
+            CHECK(IMFMediaType_SetUINT32(t, &MF_MT_AUDIO_BLOCK_ALIGNMENT, 4));
+            CHECK(IMFSinkWriter_SetInputMediaType(m->writer, m->audio, t, NULL));
+        }
+        IMFMediaType_Release(t);
+        t = NULL;
+    }
+done:
+    if (t) IMFMediaType_Release(t);
     return hr;
 }
 
@@ -59,6 +88,7 @@ static HRESULT begin_movie(Movie *m, const WCHAR *path) {
     CHECK(MFCreateSinkWriterFromURL(NULL, m->file, attrs, &m->writer));
     CHECK(video_type(m, &output, TRUE));
     CHECK(IMFSinkWriter_AddStream(m->writer, output, &m->stream));
+    if (m->sound) CHECK(audio_track(m));
     CHECK(video_type(m, &input, FALSE));
     CHECK(IMFSinkWriter_SetInputMediaType(m->writer, m->stream, input, NULL));
     CHECK(IMFSinkWriter_BeginWriting(m->writer));
@@ -69,13 +99,13 @@ done:
     return hr;
 }
 
-static HRESULT append_frame(Movie *m, const void *pixels, UINT32 tick, UINT32 next) {
+static HRESULT append_sample(Movie *m, DWORD stream, const void *pixels, DWORD bytes, LONGLONG tick,
+                             LONGLONG next, UINT rate) {
     HRESULT hr;
     IMFSample *sample = NULL;
     IMFMediaBuffer *buffer = NULL;
     BYTE *dst = NULL;
-    DWORD bytes = m->width * m->height * 4;
-    LONGLONG start = tick * 10000000LL / m->fps;
+    LONGLONG start = tick * 10000000LL / rate;
     CHECK(MFCreateMemoryBuffer(bytes, &buffer));
     CHECK(IMFMediaBuffer_Lock(buffer, &dst, NULL, NULL));
     memcpy(dst, pixels, bytes);
@@ -84,8 +114,8 @@ static HRESULT append_frame(Movie *m, const void *pixels, UINT32 tick, UINT32 ne
     CHECK(MFCreateSample(&sample));
     CHECK(IMFSample_AddBuffer(sample, buffer));
     CHECK(IMFSample_SetSampleTime(sample, start));
-    CHECK(IMFSample_SetSampleDuration(sample, next * 10000000LL / m->fps - start));
-    CHECK(IMFSinkWriter_WriteSample(m->writer, m->stream, sample));
+    CHECK(IMFSample_SetSampleDuration(sample, next * 10000000LL / rate - start));
+    CHECK(IMFSinkWriter_WriteSample(m->writer, stream, sample));
 done:
     if (sample) IMFSample_Release(sample);
     if (buffer) IMFMediaBuffer_Release(buffer);
