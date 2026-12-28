@@ -104,7 +104,8 @@ int32_t rec_run(const uint8_t *utf8, size_t len, const uint8_t *target, size_t t
     ClotProgress progress;
     stopped = 0;
     if (!pipe && !SetConsoleCtrlHandler(interrupt, TRUE)) return 1;
-    HRESULT hr = clot_record(&options, &progress);
+    CaptureStats stats = {0};
+    HRESULT hr = record_stats(&options, &progress, &stats);
     if (!pipe) SetConsoleCtrlHandler(interrupt, FALSE);
     if (hr != S_OK) {
         fprintf(stderr, "Recording failed (0x%08lx).\n", (unsigned long)hr);
@@ -118,15 +119,15 @@ int32_t rec_run(const uint8_t *utf8, size_t len, const uint8_t *target, size_t t
         printf("\"path\":\"");
         print_text(path, TRUE);
         printf("\",\"width\":%u,\"height\":%u,\"fps\":%u,\"frames\":%u,\"duration_ms\":%llu,\"missed_ticks\":"
-               "%u,\"audio\":\"%s\",\"codec\":\"%s\"}\n",
-               progress.width, progress.height, fps, frames, (UINT64)tick * 1000 / fps, tick - frames,
-               audio == 3   ? "both"
+               "%u,\"idle_ticks\":%u,\"pipeline\":\"%s\",\"audio\":\"%s\",\"codec\":\"%s\"}\n",
+               progress.width, progress.height, fps, frames, (UINT64)tick * 1000 / fps, tick - frames - stats.idle,
+               stats.idle, stats.gpu ? "d3d11" : "cpu", audio == 3   ? "both"
                : audio == 2 ? "mic"
                : audio      ? "system"
                             : "none",
                flags & CLOT_HEVC ? "hevc" : "h264");
     } else {
-        printf("Saved %u frames in %.3f s (%u missed ticks) to ", frames, (double)tick / fps, tick - frames);
+        printf("Saved %u frames in %.3f s (%u missed ticks) to ", frames, (double)tick / fps, tick - frames - stats.idle);
         print_text(path, FALSE);
         putchar('\n');
     }

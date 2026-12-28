@@ -2,7 +2,7 @@
 
 **WRITTEN IN BLOOD.**
 
-Record a window, a screen or a rectangle to MP4 from the Windows command line. The x64 executable is **166,400 bytes**.
+Record a window, a screen or a rectangle to MP4 from the Windows command line. The x64 executable is under 200 KiB.
 
 [Download for Windows x64](https://github.com/vertopolkaLF/clot-win/releases/latest/download/clot-win-x64.zip) · [Watch the 1080p60 demo](https://github.com/vertopolkaLF/clot-win/releases/download/v0.2.0/sunset.mp4) · [Releases](https://github.com/vertopolkaLF/clot-win/releases)
 
@@ -48,7 +48,7 @@ Use a new filename each time. The recorder refuses to overwrite files.
 | `--region X,Y,W,H` | Record visible desktop pixels. Negative coordinates work on secondary monitors. |
 | `--out PATH` | New file ending in `.mp4` in an existing directory. |
 | `--duration 7.5` | Stop after a positive number of seconds, rounded to a frame. Maximum 24 hours for timed runs. Omit for manual stop. Demo defaults to 5 seconds. |
-| `--fps 30` | 1 to 60 frames per second, default 60. Missed ticks extend frame duration. |
+| `--fps 30` | 1 to 60 frames per second, default 60. This is the target rate. Idle D3D11 sources can use fewer frames. |
 | `--res 1080p` or `--res 4k` | Fit inside 1920 by 1080 or 3840 by 2160, preserving aspect ratio without upscaling. |
 | `--codec h264` or `--codec hevc` | H.264 is the default. HEVC needs an available encoder. Windows may use software encoding. |
 | `--zoom` | Ease directly toward a left click, hold at 1.65x and ease back. The crop stays within the source. |
@@ -57,6 +57,14 @@ Use a new filename each time. The recorder refuses to overwrite files.
 | `--audio none\|system\|mic\|both` | Choose audio sources. A bare `--audio` selects system audio. `--mic` adds a microphone. |
 | `--json` | Emit a JSON result on stdout. Also works with `windows` and `doctor`. |
 | `--control` | Let a parent application pause, resume and stop the recording through a pipe. |
+
+### GPU capture
+
+Clot tries Direct3D 11 for windows and exact full-monitor rectangles. Windows Graphics Capture supplies BGRA textures. A D3D11 video processor scales them and converts to BT.709 NV12 for Media Foundation. No full frame is mapped into CPU memory by this path. The encoder selected by Windows depends on the driver and codec.
+
+When Windows supplies no new image, Clot extends the previous frame and emits a refresh about twice per second. Audio and recording time continue at their original rates. Apps that continually repaint identical content still generate frames.
+
+Zoom, click highlighting, partial or spanning rectangles and the synthetic demo use the original CPU path. Clot can also retry that path during GPU initialization. This happens before the recording reports ready. An interrupted window capture never switches to a desktop crop.
 
 ### Audio and privacy
 
@@ -74,7 +82,7 @@ clot.exe record --region 100,200,1280,720 --control --json --out take.mp4
 
 Keep stdin open. Send single ASCII bytes and flush after each command. Send `p` to pause, `r` to resume and `q` to finalize. Closing the pipe also finishes the file. The recorder reports `ready`, `paused` and `resumed` on stderr alongside diagnostics. Drain both output streams and wait for process exit before using the MP4. Pauses are excluded from playback time.
 
-On success, stdout contains one JSON object with `path`, `bytes`, `width`, `height`, `fps`, `frames`, `duration_ms`, `missed_ticks`, `audio` and `codec`. Exit code 0 means success, 1 means a capture or file error, and 2 means invalid arguments or source selection. The host owns its UI, shortcuts and any tray controls.
+On success, stdout contains one JSON object with `path`, `bytes`, `width`, `height`, `fps`, `frames`, `duration_ms`, `missed_ticks`, `idle_ticks`, `pipeline`, `audio` and `codec`. The pipeline is `d3d11` or `cpu`. Ticks without a new sample by design count as `idle_ticks`. Only scheduling losses count as `missed_ticks`. Exit code 0 means success, 1 means a capture or file error, and 2 means invalid arguments or source selection. The host owns its UI, shortcuts and any tray controls.
 
 The original positional commands `screen FILE.mp4 [SECONDS] [FPS]` and `demo FILE.mp4 [SECONDS] [FPS]` still work. The compatibility executable `rec.exe` is identical to `clot.exe`.
 
@@ -95,6 +103,8 @@ python verify.py
 The checks use Python, FFmpeg and ffprobe to decode the synthetic demo, measure camera motion, verify effect defaults and test the control pipe. Recording itself uses Windows APIs.
 
 - `python tests/window.py` uses pywin32 to capture a moving test window positioned outside all monitors without activation.
+- `python tests/gpu.py` checks GPU downscaling, decoded colors, idle timing and the compatibility path using an offscreen window. It requires D3D11 video processing.
+- `python tests/gpu_audio.py` runs in an x64 Native Tools prompt and checks NV12 video at two frames per second alongside continuous synthetic AAC.
 - `python tests/audio.py` runs in an x64 Native Tools prompt. It mixes synthetic PCM and float packets, encodes AAC and checks timing, silence and channel levels without opening audio devices.
 
 Independent Windows project inspired by [Clot for macOS](https://github.com/isthisben/clot).
