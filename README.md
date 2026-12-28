@@ -56,6 +56,7 @@ Use a new filename each time. The recorder refuses to overwrite files.
 | `--no-pointer` | Hide the cursor. Explicitly requested effects still work. |
 | `--audio none\|system\|mic\|both` | Choose audio sources. A bare `--audio` selects system audio. `--mic` adds a microphone. |
 | `--json` | Emit a JSON result on stdout. Also works with `windows` and `doctor`. |
+| `--live-audio` | With `--control`, switch audio sources while recording using the same input pipe. |
 | `--control` | Let a parent application pause, resume and stop the recording through a pipe. |
 
 ### GPU capture
@@ -82,6 +83,10 @@ clot.exe record --region 100,200,1280,720 --control --json --out take.mp4
 
 Keep stdin open. Send single ASCII bytes and flush after each command. Send `p` to pause, `r` to resume and `q` to finalize. Closing the pipe also finishes the file. The recorder reports `ready`, `paused` and `resumed` on stderr alongside diagnostics. Drain both output streams and wait for process exit before using the MP4. Pauses are excluded from playback time.
 
+With `--control --live-audio`, the parent can change sources without restarting the recording. Send a single ASCII digit and flush. `0` mutes both, `1` selects system audio, `2` selects the microphone and `3` enables both. Each digit replaces the previous selection. The initial choice comes from `--audio` and defaults to silence. Muted intervals keep the AAC track in sync. An `audio_failed N` line on stderr identifies unavailable sources using the same bit mask. Clot stops retrying those sources until the parent requests them again. The JSON result reports `"audio":"live"`. Without `--live-audio` the digits have no effect.
+
+Embedded hosts can also capture the two sources separately and select a mix after recording. See [Clot audio and remuxing](engine/README.md) for the C interface.
+
 On success, stdout contains one JSON object with `path`, `bytes`, `width`, `height`, `fps`, `frames`, `duration_ms`, `missed_ticks`, `idle_ticks`, `pipeline`, `audio` and `codec`. The pipeline is `d3d11` or `cpu`. Ticks without a new sample by design count as `idle_ticks`. Only scheduling losses count as `missed_ticks`. Exit code 0 means success, 1 means a capture or file error, and 2 means invalid arguments or source selection. The host owns its UI, shortcuts and any tray controls.
 
 The original positional commands `screen FILE.mp4 [SECONDS] [FPS]` and `demo FILE.mp4 [SECONDS] [FPS]` still work. The compatibility executable `rec.exe` is identical to `clot.exe`.
@@ -105,6 +110,7 @@ The checks use Python, FFmpeg and ffprobe to decode the synthetic demo, measure 
 - `python tests/window.py` uses pywin32 to capture a moving test window positioned outside all monitors without activation.
 - `python tests/gpu.py` checks GPU downscaling, decoded colors, idle timing and the compatibility path using an offscreen window. It requires D3D11 video processing.
 - `python tests/gpu_audio.py` runs in an x64 Native Tools prompt and checks NV12 video at two frames per second alongside continuous synthetic AAC.
+- `python tests/live.py` and `python tests/live.py --gpu` check all three mixes and compare the compressed video byte for byte. Run in an x64 Native Tools prompt.
 - `python tests/audio.py` runs in an x64 Native Tools prompt. It mixes synthetic PCM and float packets, encodes AAC and checks timing, silence and channel levels without opening audio devices.
 
 Independent Windows project inspired by [Clot for macOS](https://github.com/isthisben/clot).
@@ -119,13 +125,20 @@ The CLI wraps the [C engine](engine/README.md). Build tests/session.c with
 engine/clot.c using the documented flags and libraries and pass a fresh
 temporary MP4 path. This test only records synthetic frames.
 
-Commit changes in Clot first. In a clean Picarina checkout use PowerShell.
+Commit changes to `engine/` here first. In a clean Picarina checkout, use the
+vendored helper to import a specific Clot tag or commit and verify the result.
 
-    $split = git -C ../clot-win subtree split --prefix=engine
-    git fetch ../clot-win $split
-    # First import only
+    python codecs/vendor/clot/sync.py --update ../clot-win --ref v0.5.0
+    python codecs/vendor/clot/sync.py
+    python tools/Check.py
+
+The helper uses Git subtree with a squashed history. It checks the imported
+tree and local changes without contacting GitHub. A full Git history is
+needed for verification. To install in a new host from its repository root,
+run these PowerShell commands.
+
+    $split = git -C ../clot-win subtree split --prefix=engine v0.5.0
+    git fetch --no-tags ../clot-win $split
     git subtree add --prefix=codecs/vendor/clot --squash FETCH_HEAD
-    # Subsequent updates instead of add
-    git subtree merge --prefix=codecs/vendor/clot --squash FETCH_HEAD
 
-Keep the vendored copy unchanged between syncs. Run codec tests after updating it.
+Keep host-specific integration outside the imported directory.

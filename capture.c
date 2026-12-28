@@ -11,7 +11,7 @@ static BOOL WINAPI interrupt(DWORD event) {
 
 // A controlling process keeps stdin open and writes p, r or q. A broken
 // pipe is also a graceful finish, so recording cannot outlive its host.
-static void commands(HANDLE input, BOOL *paused) {
+static void commands(HANDLE input, BOOL *paused, UINT *sources) {
     if (!input) return;
     DWORD count, got;
     BYTE c;
@@ -25,15 +25,23 @@ static void commands(HANDLE input, BOOL *paused) {
             stopped = 1;
             return;
         }
+        if (sources && c >= '0' && c <= '3') *sources = c - '0';
         if (c == 'p') *paused = TRUE;
         if (c == 'r') *paused = FALSE;
     }
 }
 
-typedef struct { HANDLE pipe; BOOL paused; UINT fps, flags; } Cli;
+typedef struct { HANDLE pipe; BOOL paused; UINT fps, flags, sources; } Cli;
 
 static int cli_control(void *ctx, UINT event, const ClotProgress *p) {
     Cli *cli = ctx;
+    UINT failed = (event >> CLOT_FAILED_SHIFT) & 3;
+    if (failed) {
+        cli->sources &= ~failed;
+        fprintf(stderr, "audio_failed %u\n", failed);
+        fflush(stderr);
+    }
+    event &= 0xff;
     if (cli->pipe && event) {
         fprintf(stderr, "%s\n", event == CLOT_READY ? "ready" : event == CLOT_PAUSED ? "paused" : "resumed");
         fflush(stderr);
@@ -42,8 +50,10 @@ static int cli_control(void *ctx, UINT event, const ClotProgress *p) {
         printf("Recording %ux%u @ %u fps. %s\n", p->width, p->height, cli->fps, cli->pipe ? "Ready." : "Ctrl+C saves early.");
         fflush(stdout);
     }
-    commands(cli->pipe, &cli->paused);
-    return stopped ? CLOT_STOP : cli->paused ? CLOT_PAUSE : CLOT_RUN;
+    BOOL live = (cli->flags & CLOT_LIVE_AUDIO) != 0;
+    commands(cli->pipe, &cli->paused, live ? &cli->sources : NULL);
+    if (stopped) return CLOT_STOP;
+    return (cli->paused ? CLOT_PAUSE : CLOT_RUN) | (live ? cli->sources << CLOT_AUDIO_SHIFT : 0);
 }
 
 static BOOL decode(WCHAR *out, int cap, const uint8_t *in, size_t len) {
@@ -98,9 +108,9 @@ int32_t rec_run(const uint8_t *utf8, size_t len, const uint8_t *target, size_t t
         return 2;
     }
     if (kind == WINDOW && !(hwnd = select_window(name))) return 2;
-    Cli cli = {pipe, FALSE, fps, flags};
+    Cli cli = {pipe, FALSE, fps, flags, audio};
     ClotOptions options = {path, NULL, hwnd, origin.x, origin.y, sw, sh,
-        demo ? CLOT_DEMO : hwnd ? CLOT_WINDOW : CLOT_REGION, duration_ms, fps, audio, flags, cli_control, &cli};
+        demo ? CLOT_DEMO : hwnd ? CLOT_WINDOW : CLOT_REGION, duration_ms, fps, audio, flags, cli_control, &cli, NULL};
     ClotProgress progress;
     stopped = 0;
     if (!pipe && !SetConsoleCtrlHandler(interrupt, TRUE)) return 1;
@@ -121,7 +131,7 @@ int32_t rec_run(const uint8_t *utf8, size_t len, const uint8_t *target, size_t t
         printf("\",\"width\":%u,\"height\":%u,\"fps\":%u,\"frames\":%u,\"duration_ms\":%llu,\"missed_ticks\":"
                "%u,\"idle_ticks\":%u,\"pipeline\":\"%s\",\"audio\":\"%s\",\"codec\":\"%s\"}\n",
                progress.width, progress.height, fps, frames, (UINT64)tick * 1000 / fps, tick - frames - stats.idle,
-               stats.idle, stats.gpu ? "d3d11" : "cpu", audio == 3   ? "both"
+               stats.idle, stats.gpu ? "d3d11" : "cpu", flags & CLOT_LIVE_AUDIO ? "live" : audio == 3   ? "both"
                : audio == 2 ? "mic"
                : audio      ? "system"
                             : "none",

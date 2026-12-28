@@ -11,6 +11,7 @@ fn usage() -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("clot demo [--out FILE.mp4] [--duration SECONDS]")
     std.sys.Stdio.eprintln("  --audio none|system|mic|both   --mic   --fps 1..60   --res 1080p|4k")
     std.sys.Stdio.eprintln("  --codec h264|hevc   --no-pointer   --zoom   --highlight-clicks   --json   --control")
+    std.sys.Stdio.eprintln("  --live-audio with --control   0 mute, 1 system, 2 mic, 3 both")
     std.sys.Stdio.eprintln("  --out FILE.mp4   --duration SECONDS   Ctrl+C saves early")
     std.sys.Stdio.eprintln("Legacy: rec (screen|demo) FILE.mp4 [SECONDS] [30|60]")
     2u8
@@ -61,6 +62,8 @@ pub fn main() -> u8 {
                 flags |= 4u32
             } else if a == "--control" {
                 flags |= 8u32
+            } else if a == "--live-audio" {
+                flags |= 256u32
             } else if a == "--display" && kind == 0u32 {
                 kind = 2u32
             } else if a == "--mic" || a == "--audio=mic" {
@@ -120,6 +123,7 @@ pub fn main() -> u8 {
             }
             i += 1u64
         }
+        if (flags & 256u32) != 0u32 && (flags & 8u32) == 0u32 { return usage() }
         if legacy && path.is_empty() { return usage() }
         if !path.is_empty() && !path.ends_with(".mp4") { return usage() }
         let out = std.bytes.of_str(path)

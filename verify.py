@@ -65,14 +65,14 @@ def inspect(path, fps, zoom, highlight):
     assert (peak >= 245) == highlight, (highlight, peak)
 
 
-def control(path, eof):
+def control(path, eof, live=False):
     proc = subprocess.Popen([EXE, "demo", "--duration", "7", "--control", "--json",
-                             "--out", path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             "--out", path, *(["--live-audio"] if live else [])], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE)
     with proc:
         assert proc.stderr.readline().strip() == b"ready"
         time.sleep(.4)
-        proc.stdin.write(b"p")
+        proc.stdin.write(b"0p" if live else b"p")
         proc.stdin.flush()
         assert proc.stderr.readline().strip() == b"paused"
         time.sleep(.8)
@@ -89,6 +89,12 @@ def control(path, eof):
         out, err = proc.communicate(timeout=12)
         assert proc.returncode == 0, err
         receipt = json.loads(out)
+        if live:
+            assert receipt["audio"] == "live"
+            tracks = json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-show_streams", "-of", "json", path]))["streams"]
+            assert tracks[1]["codec_name"] == "aac"
+            assert abs(float(tracks[0]["duration"]) - float(tracks[1]["duration"])) < .04
         expected = 400 if eof else 800
         assert abs(receipt["duration_ms"] - expected) < 350, receipt
         assert receipt["bytes"] == path.stat().st_size
@@ -106,6 +112,7 @@ with tempfile.TemporaryDirectory() as directory:
     run("demo", output, "2", "50", code=2)
     run("demo", output.with_suffix(".avi"), code=2)
     run("record", "--json", "--control", code=2)
+    run("demo", "--live-audio", code=2)
     run("record", "--display", "--window", "1", code=2)
     run("record", "--region", "0,0,0,33", code=2)
     run("record", "--window", "4294967295", code=2)
@@ -127,4 +134,5 @@ with tempfile.TemporaryDirectory() as directory:
         inspect(path, rate, zoom, highlight)
     control(output.with_name("finished.mp4"), False)
     control(output.with_name("closed.mp4"), True)
+    control(output.with_name("live.mp4"), False, live=True)
     print("Recorder checks passed.")
