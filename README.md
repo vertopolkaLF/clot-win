@@ -1,5 +1,7 @@
 # clot-win
 
+[![BloodPkg](https://bloodpkg.org/badge/vertopolkalf/clot-win.svg)](https://bloodpkg.org/pkg/vertopolkalf/clot-win/)
+
 **WRITTEN IN BLOOD.**
 
 Record a window, a screen or a rectangle to MP4 from the Windows command line. The x64 executable is under 200 KiB.
